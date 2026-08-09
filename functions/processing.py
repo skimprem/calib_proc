@@ -78,6 +78,7 @@ def proc(relative, absolute, model_type='WLS', drift_degree=2, calib_degree=1, a
             gravity=meter_grouped['CorrGrav'],
             error=meter_grouped['StdErr'],
             degree=drift_degree,
+            model_type=model_type,
             anchor_station=anchor_station,
         )
 

@@ -11,13 +11,28 @@ def to_minutes_since_start(series):
 def drift_fitting(stations, date_time, gravity, error, degree=2, model_type='WLS', anchor_station=None):
 
     times = to_minutes_since_start(pd.to_datetime(date_time))
+    # Centered and scaled before raising to a power: raw minutes-since-start
+    # powers (d_1, d_2, ...) are nearly collinear with each other over a
+    # typical survey's duration and differ from each other by many orders
+    # of magnitude, which makes the design matrix dangerously ill-conditioned
+    # once degree >= 2 (SVD failing to converge, especially under RLM's
+    # iterative reweighting). This is a reparameterization of the same
+    # polynomial basis, so it doesn't change the fit's predictions/residuals
+    # or the station-tie coefficients returned below -- only the numerics.
+    times_scale = times.std() or 1.0
+    times_normalized = (times - times.mean()) / times_scale
 
     time_design = pd.DataFrame()
-    for degree in range(1, degree + 1):
-        time_design[f'd_{degree}'] = times ** degree
+    for power in range(1, degree + 1):
+        time_design[f'd_{power}'] = times_normalized ** power
 
     endog = gravity
-    weights = error**-2
+    # Floor at a tiny SD instead of dividing by exactly 0: a reading whose
+    # SD rounds to 0.000 in the fixed 3-decimal CG-5 format is extremely
+    # precise, not literally noise-free -- error**-2 on a true zero gives
+    # inf, and inf * 0 (most one-hot station-dummy entries) turns into NaN,
+    # which is what was corrupting the WLS/RLM design matrix.
+    weights = np.maximum(np.asarray(error, dtype=float), 1e-4) ** -2
 
     unique_stations = pd.Index(pd.unique(stations))
     if unique_stations.empty:
@@ -48,13 +63,23 @@ def drift_fitting(stations, date_time, gravity, error, degree=2, model_type='WLS
         axis=1
     )
 
+    # Fit on plain ndarrays, not the pandas Series/DataFrame directly: under
+    # pandas 3.0 (Copy-on-Write always on), statsmodels' own pandas-aware
+    # data handling ends up producing a weights/wexog array full of NaN/Inf
+    # before the first iteration even though exog/endog themselves are
+    # perfectly clean -- verified by comparing the two paths directly. The
+    # column names are restored afterwards from exog.columns, in the same
+    # order, to rebuild named params/bse Series for the tie_names lookup.
+    exog_values = exog.to_numpy(dtype=float)
+    endog_values = np.asarray(endog, dtype=float)
+
     match model_type:
         case 'WLS':
-            model = sm.WLS(endog=endog, exog=exog, weights=weights)
+            model = sm.WLS(endog=endog_values, exog=exog_values, weights=np.asarray(weights, dtype=float))
         case 'OLS':
-            model = sm.OLS(endog=endog, exog=exog)
+            model = sm.OLS(endog=endog_values, exog=exog_values)
         case 'RLM':
-            model = sm.RLM(endog=endog, exog=exog)
+            model = sm.RLM(endog=endog_values, exog=exog_values)
         case _:
             raise ValueError(f"Unknown model type: {model_type}")
 
@@ -62,8 +87,8 @@ def drift_fitting(stations, date_time, gravity, error, degree=2, model_type='WLS
 
     fitted = fit.fittedvalues
     residuals = fit.resid
-    params = fit.params
-    bse = fit.bse
+    params = pd.Series(fit.params, index=exog.columns)
+    bse = pd.Series(fit.bse, index=exog.columns)
 
     return params[tie_names], bse[tie_names], fitted, residuals
 
@@ -79,20 +104,27 @@ def calibration_fitting(ties, ties_ste, refs, refs_ste, degree=None, model_type=
     for deg in reversed(range(1, degree + 1)):
         design[f'deg_{deg}'] = ties ** deg
 
+    # See the matching comment in drift_fitting -- fit on plain ndarrays,
+    # then restore names from design.columns.
+    design_values = design.to_numpy(dtype=float)
+    endog_values = np.asarray(endog, dtype=float)
+
     match model_type:
         case 'WLS':
-            weights = refs_ste**-2
-            model = sm.WLS(endog=endog, exog=design, weights=weights)
+            # See the matching comment in drift_fitting -- floor instead of
+            # dividing by exactly 0.
+            weights = np.maximum(np.asarray(refs_ste, dtype=float), 1e-4) ** -2
+            model = sm.WLS(endog=endog_values, exog=design_values, weights=weights)
         case 'OLS':
-            model = sm.OLS(endog=endog, exog=design)
+            model = sm.OLS(endog=endog_values, exog=design_values)
         case 'RLM':
-            model = sm.RLM(endog=endog, exog=design)
+            model = sm.RLM(endog=endog_values, exog=design_values)
         case _:
             raise ValueError(f"Unknown model type: {model_type}")
 
     fit = model.fit()
-    params = fit.params
-    bse = fit.bse
+    params = pd.Series(fit.params, index=design.columns)
+    bse = pd.Series(fit.bse, index=design.columns)
 
     return params, bse
 
