@@ -206,9 +206,20 @@ def load_absolute(_file, reduce_height=0):
         logger.warning('Detected h_eff values likely in centimeters, converting to meters')
         absolute['h_eff'] = h_eff / 100.0
 
-    absolute['gravity_reduce'] = absolute.apply(
-        lambda x: x['gravity_eff'] + shift_to_value(x['a'], x['b'], x['h_eff'], reduce_height), axis=1)
-    absolute['ste_reduce'] = absolute.apply(lambda x: shift_to_ste(x['ua'], x['ub'], x['covab'], x['h_eff'], reduce_height), axis=1)
+    # Optional columns 'transfer' and 'u_transfer' (µGal) give g(reduce_height) - g(h_eff)
+    # directly, e.g. from a harmonic model of the field above the pillar. They must have been
+    # computed for the same reduce_height (meter height). Otherwise the quadratic model a, b is used.
+    use_transfer = 'transfer' in absolute.columns and absolute['transfer'].notna().all()
+    if use_transfer:
+        logger.info('Using transfer corrections from the "transfer" column (meter height %.3f m)', reduce_height)
+        shift = absolute['transfer'].astype(float)
+        shift_ste = absolute['u_transfer'].astype(float) if 'u_transfer' in absolute.columns else 0.0
+    else:
+        shift = absolute.apply(lambda x: shift_to_value(x['a'], x['b'], x['h_eff'], reduce_height), axis=1)
+        shift_ste = absolute.apply(lambda x: shift_to_ste(x['ua'], x['ub'], x['covab'], x['h_eff'], reduce_height), axis=1)
+    absolute['gravity_reduce'] = absolute['gravity_eff'] + shift
+    # The uncertainty of the reduced value includes the uncertainty of g at h_eff.
+    absolute['ste_reduce'] = np.sqrt(absolute['ste_eff'].astype(float)**2 + shift_ste**2)
     absolute['diff'] = absolute['gravity_reduce'] - absolute['gravity_reduce'].iloc[0]
     absolute['ste_diff'] = np.sqrt(absolute['ste_reduce']**2 + absolute['ste_reduce'].iloc[0]**2)
 

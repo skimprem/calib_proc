@@ -12,7 +12,9 @@ def shift_to_value(a, b, h1, h2):
     return a * (h2 - h1) + b * (h2**2 - h1**2)
 
 def shift_to_ste(ua, ub, covab, h1, h2):
-    return abs(h2 - h1) * np.sqrt(ua**2 + (h2 + h1)**2 * ub**2 + (h2 + h1) * covab)
+    # var[a*(h2-h1) + b*(h2^2-h1^2)] = (h2-h1)^2 * (ua^2 + s^2*ub^2 + 2*s*cov(a,b)), s = h1+h2
+    s = h2 + h1
+    return abs(h2 - h1) * np.sqrt(ua**2 + s**2 * ub**2 + 2 * s * covab)
 
 def proc(relative, absolute, model_type='WLS', drift_degree=2, calib_degree=1, anchor_station=None):
     logger.info('Starting processing with model_type=%s, drift_degree=%d, calib_degree=%d',
