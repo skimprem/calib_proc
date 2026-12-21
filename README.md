@@ -26,6 +26,26 @@ pip install .
 calibration.py --relative data/relative/*.dat --absolute data/absolute.xlsx
 ```
 
+### Pillar gradient models and meter positions
+
+Harmonic models of the field above the pillars (JSON written by the
+`gravity_gradient` package, format `gravity_gradient.harmonic/1`) can be loaded
+with `--gradient_models`: files, directories of `<STATION>.json`, or
+`STATION=file.json` items. The transfer of the absolute value from `h_eff` to
+`--meter_height` then uses the model of the station instead of `a`, `b`.
+
+With `--positions positions.csv` (columns `Station, meter, x, y` or
+`Station, meter, r, azimuth` in metres and degrees from the pillar x axis,
+optional `z`) every reading is reduced to the mark centre,
+`g(0, 0, z) - g(x, y, z)`, at its recorded instrument height. `meter` is
+matched against the end of the serial number (e.g. `0527`).
+
+```bash
+calibration.py --relative data/relative/*.dat --absolute data/absolute.xlsx \
+    --gradient_models P01=models/P01.json P02=models/P02.json \
+    --positions positions.csv --fix-station P05
+```
+
 ### GUI Mode
 
 If no arguments are provided, a dialog window will open for file selection.

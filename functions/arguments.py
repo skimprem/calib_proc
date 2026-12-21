@@ -120,6 +120,29 @@ def cli_args():
     )
 
     parser.add_argument(
+        '--gradient_models',
+        nargs='+',
+        default=None,
+        help='''
+            Harmonic models of the field above the pillars (gravity_gradient JSON):
+            files, directories with <STATION>.json, or STATION=file.json items.
+            When given, the transfer from h_eff to the meter height uses the model
+            of the station instead of a, b.
+        '''
+    )
+
+    parser.add_argument(
+        '--positions',
+        type=str,
+        default=None,
+        help='''
+            CSV with the positions of the meters on the pillars
+            (Station, meter, x, y or r, azimuth [, z]); readings are reduced
+            to the mark centre with the pillar models (needs --gradient_models).
+        '''
+    )
+
+    parser.add_argument(
         '--fix-station',
         dest='anchor',
         type=str,

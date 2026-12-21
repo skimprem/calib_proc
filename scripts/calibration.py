@@ -12,6 +12,7 @@ from functions.arguments import cli_args, gui_args
 from functions.loading import load_relative, load_absolute
 from functions.processing import proc
 from functions.logging import setup_logging
+from functions.gradient_model import load_models, reduce_reference, load_positions, reduce_positions
 
 
 def main():
@@ -67,6 +68,18 @@ def main():
         except FileNotFoundError:
             logger.error('Reference file not found: "%s"', args.absolute.name)
             sys.exit(1)
+
+        model_items = getattr(args, 'gradient_models', None)
+        positions_file = getattr(args, 'positions', None)
+        if positions_file and not model_items:
+            logger.error('--positions requires --gradient_models')
+            sys.exit(2)
+        if model_items:
+            models = load_models(model_items)
+            absolute = reduce_reference(absolute, models, args.meter_height)
+            if positions_file:
+                positions = load_positions(positions_file)
+                relative = reduce_positions(relative, models, positions)
 
         logger.info('Starting calibration processing')
         logger.debug('Processing parameters: method=%s, drift_degree=%d, calib_degree=%d', 
