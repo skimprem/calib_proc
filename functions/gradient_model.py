@@ -134,6 +134,9 @@ def load_positions(path):
     either x, y (m, pillar frame) or r (m) and azimuth (degrees from the x axis
     towards y); optional z (m) overrides the recorded instrument height.
     "meter" is matched against the end of the instrument serial number.
+    Optional start, end (instrument time, e.g. "2025-07-06 15:00") restrict a row
+    to the readings within that interval, so that a meter set up at different
+    places on different visits of one station can be given one row per visit.
     '''
     pos = pd.read_csv(path, dtype={'Station': str, 'meter': str})
     if {'x', 'y'} <= set(pos.columns):
@@ -167,6 +170,12 @@ def reduce_positions(relative, models, positions):
             raise ValueError(f'No pillar model for station {p["Station"]} given in positions')
         sel = (relative['Station'] == p['Station']) & relative['Instrument Serial Number'].map(
             lambda s: _meter_matches(s, p['meter']))
+        when = None
+        for col, op in (('start', 'ge'), ('end', 'le')):
+            if col in positions.columns and pd.notna(p.get(col)) and str(p[col]).strip():
+                if when is None:
+                    when = pd.to_datetime(relative['Date Time'])
+                sel &= getattr(when, op)(pd.Timestamp(p[col]))
         if not sel.any():
             logger.warning('Positions: no readings of meter %s at station %s', p['meter'], p['Station'])
             continue
